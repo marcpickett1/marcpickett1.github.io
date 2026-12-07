@@ -67,6 +67,10 @@ const MONTHCOLORS = [
   [255, 191,   0], [255,  63,   0], [127,  31,   0],
   [255, 255, 255],
 ];
+// Today's cell is white, except in a white month (December), where it's red.
+const TODAY_COLORS = MONTHCOLORS.map(
+  c => c.every(v => v === 255) ? [255, 0, 0] : [255, 255, 255]
+);
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June',
                      'July', 'August', 'September', 'October', 'November', 'December'];
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -110,8 +114,7 @@ let highlightStart = null;
 let highlightEnd = null;
 let highlightedSet = new Set();
 const bigDates = new Set();
-let redrawScheduled = false;
-let lastDrawnToday = null;
+let redrawId = 0;
 
 function todayIndex() {
   const t = new Date();
@@ -120,10 +123,8 @@ function todayIndex() {
 }
 
 function draw() {
-  redrawScheduled = false;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   const today = todayIndex();
-  lastDrawnToday = today;
   let lastMonth = 0;
 
   for (let i = 0; i < polygons.length; i++) {
@@ -133,7 +134,7 @@ function draw() {
     const dow = date.getUTCDay(); // 0=Sun, 6=Sat
     if (dow === 0 || dow === 6) rgb = rgb.map(v => Math.floor(v / 2));
     if (i < today) rgb = rgb.map(v => Math.floor((v + 255) / 2));
-    else if (i === today) rgb = [255, 255, 255];
+    else if (i === today) rgb = TODAY_COLORS[month];
     if (highlightedSet.has(i)) rgb = rgb.map(v => Math.floor(v / 2));
     if (bigDates.has(i)) rgb = [0, 0, 0];
 
@@ -195,10 +196,12 @@ function draw() {
   ctx.stroke();
 }
 
+// Every repaint goes through here. requestAnimationFrame only runs while the
+// browser is actually painting this page, so a draw can't land in a hidden
+// tab and get lost. Re-arming on each call means a request can't get stuck.
 function scheduleRedraw() {
-  if (redrawScheduled) return;
-  redrawScheduled = true;
-  requestAnimationFrame(draw);
+  cancelAnimationFrame(redrawId);
+  redrawId = requestAnimationFrame(draw);
 }
 
 function mousePos(e) {
@@ -275,17 +278,16 @@ canvas.addEventListener('mouseleave', () => {
   tooltipEl.style.display = 'none';
 });
 
-draw();
+scheduleRedraw();
 
-// Poll for the day rolling over. A single long setTimeout to midnight is
-// unreliable across sleep/suspend, and a redraw routed through
-// requestAnimationFrame can stall while the tab is backgrounded. Checking
-// once a minute and drawing directly on change keeps today's cell current.
-function refreshIfDayChanged() {
-  if (todayIndex() !== lastDrawnToday) draw();
-}
-setInterval(refreshIfDayChanged, 60000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshIfDayChanged(); });
+// Keep today's cell current across midnight, suspend, and time spent in a
+// background tab. Nothing tracks whether the day has changed. The page just
+// repaints once a minute and whenever it comes back into view, so a missed
+// or dropped repaint heals itself within a minute.
+setInterval(scheduleRedraw, 60000);
+document.addEventListener('visibilitychange', scheduleRedraw);
+window.addEventListener('pageshow', scheduleRedraw);
+window.addEventListener('focus', scheduleRedraw);
 </script>
 </body>
 </html>
