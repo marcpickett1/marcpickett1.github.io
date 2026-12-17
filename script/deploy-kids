@@ -4,12 +4,14 @@
 The main site (marcpickett.com) is built by GitHub Pages straight from the
 master branch, so ordinary posts need no deploy step at all. This script only
 handles rhuarkpetra/, which is gitignored and must be encrypted before it is
-published. The output goes to the separate repo marcpickett1/rhuarkpetra,
-which GitHub serves as a project site at marcpickett.com/rhuarkpetra/.
+published. The output is uploaded as a Cloudflare Worker with static assets,
+routed to marcpickett.com/rhuarkpetra/* (the domain is already proxied through
+Cloudflare). Nothing goes to GitHub, so no repo, public or private, is needed.
 
 Steps: split rhuarkpetra/kids.md into posts, assemble a small Jekyll source
 tree, build it with baseurl /rhuarkpetra, encrypt every page with staticrypt,
-and force-push the result to the rhuarkpetra repo's main branch.
+and `wrangler deploy` the result. One-time setup: `npm i -g wrangler` and
+`wrangler login` with the Cloudflare account that owns the marcpickett.com zone.
 """
 import os, re, shutil, subprocess, sys
 from os.path import expanduser
@@ -19,9 +21,11 @@ KIDS_DIR    = os.path.join(BLOG_DIR, 'rhuarkpetra')
 SOURCE      = os.path.join(KIDS_DIR, 'kids.md')
 POSTS_DIR   = os.path.join(KIDS_DIR, '_posts')
 BUILD_SRC   = os.path.join(BLOG_DIR, '.kids-src')    # assembled Jekyll source
-BUILD_SITE  = os.path.join(BLOG_DIR, '.kids-site')   # built output
-DEPLOY_REPO = 'git@github.com:marcpickett1/rhuarkpetra.git'
-DEPLOY_BRANCH = 'main'
+BUILD_SITE  = os.path.join(BLOG_DIR, '.kids-site')   # wrangler project root
+SITE_ROOT   = os.path.join(BUILD_SITE, 'public')     # static assets served at /
+SITE_OUT    = os.path.join(SITE_ROOT, 'rhuarkpetra') # Jekyll output, matches the URL path
+DOMAIN      = 'marcpickett.com'
+WORKER_NAME = 'rhuarkpetra'
 
 KEY_CHARS = set('1234567890abcdefghijklmnopqrstuvwxyz'
                 'ABCDEFGHIJKLMNOPQRSTUVWXYZ@#%^-=,.~_+:')
@@ -33,6 +37,22 @@ url: https://marcpickett.com
 baseurl: /rhuarkpetra
 theme: jekyll-theme-slate
 """
+
+WRANGLER_CONFIG = """\
+{
+  "name": "%(name)s",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": false,
+  "assets": {
+    "directory": "./public",
+    "html_handling": "auto-trailing-slash"
+  },
+  "routes": [
+    { "pattern": "%(domain)s/rhuarkpetra",   "zone_name": "%(domain)s" },
+    { "pattern": "%(domain)s/rhuarkpetra/*", "zone_name": "%(domain)s" }
+  ]
+}
+""" % {'name': WORKER_NAME, 'domain': DOMAIN}
 
 
 def is_header(lines, i):
@@ -119,14 +139,15 @@ def assemble_source():
 
 def build():
     shutil.rmtree(BUILD_SITE, ignore_errors=True)
-    run(['bundle', 'exec', 'jekyll', 'build', '-s', BUILD_SRC, '-d', BUILD_SITE])
+    os.makedirs(SITE_ROOT)
+    run(['bundle', 'exec', 'jekyll', 'build', '-s', BUILD_SRC, '-d', SITE_OUT])
 
 def encrypt():
     password = os.environ.get('KIDS_PASSWORD')
     if not password:
         sys.exit('KIDS_PASSWORD environment variable is not set.')
     count = 0
-    for root, _, files in os.walk(BUILD_SITE):
+    for root, _, files in os.walk(SITE_ROOT):
         for fname in files:
             if fname.endswith('.html'):
                 fpath = os.path.join(root, fname)
@@ -138,7 +159,7 @@ def encrypt():
 def strip_non_web():
     """Safety net: never publish anything but web files."""
     removed = 0
-    for root, _, files in os.walk(BUILD_SITE):
+    for root, _, files in os.walk(SITE_ROOT):
         for fname in files:
             if os.path.splitext(fname)[1].lower() not in WEB_EXTENSIONS:
                 os.remove(os.path.join(root, fname))
@@ -147,13 +168,10 @@ def strip_non_web():
         print(f'Stripped {removed} non-web files.')
 
 def deploy():
-    """Push the built site as a single fresh commit to the rhuarkpetra repo."""
-    open(os.path.join(BUILD_SITE, '.nojekyll'), 'w').close()
-    git = lambda *a: run(['git', *a], cwd=BUILD_SITE)
-    git('init', '-q', '-b', DEPLOY_BRANCH)
-    git('add', '-A')
-    git('commit', '-q', '-m', 'Deploy kids site')
-    git('push', '-f', DEPLOY_REPO, f'HEAD:{DEPLOY_BRANCH}')
+    """Upload the built site to Cloudflare as a static-assets Worker."""
+    with open(os.path.join(BUILD_SITE, 'wrangler.jsonc'), 'w') as f:
+        f.write(WRANGLER_CONFIG)
+    run(['wrangler', 'deploy'], cwd=BUILD_SITE)
 
 
 if __name__ == '__main__':
@@ -163,4 +181,4 @@ if __name__ == '__main__':
     encrypt()
     strip_non_web()
     deploy()
-    print('Deployed. Live in a minute or two at https://marcpickett.com/rhuarkpetra/')
+    print(f'Deployed. Live within seconds at https://{DOMAIN}/rhuarkpetra/')

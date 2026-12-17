@@ -25,9 +25,10 @@ A warning-free `bundle exec jekyll build` is the minimum acceptance test.
   master is the deploy. There is no gh-pages step.
 - **Kids' section (`rhuarkpetra/`):** gitignored and password-protected, so it
   is built separately by `script/deploy-kids`, which encrypts every page with
-  staticrypt and force-pushes the output to the `marcpickett1/rhuarkpetra`
-  repo. GitHub serves that repo as a project site at
-  marcpickett.com/rhuarkpetra/. Run it only when kids' content changes.
+  staticrypt and uploads the output with `wrangler deploy` as a Cloudflare
+  Worker with static assets, routed to marcpickett.com/rhuarkpetra/*. Nothing
+  about it goes to GitHub. Run it only when kids' content changes. One-time
+  setup per machine: `npm i -g wrangler` and `wrangler login`.
 - `rhuarkpetra/pics/` (tens of GB of photos and video) is never deployed.
 
 ## Architecture
