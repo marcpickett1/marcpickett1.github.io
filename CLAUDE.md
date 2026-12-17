@@ -14,6 +14,7 @@ bundle exec jekyll serve --livereload     # Local preview at http://localhost:40
 bundle exec jekyll serve --drafts         # Include drafts in preview
 bundle exec jekyll build                  # Build site to _site/
 script/cibuild                            # Full CI build (also packages theme gem)
+script/split-posts                        # Split xblog.md into _posts/ (run before committing a post)
 KIDS_PASSWORD=... script/deploy-kids      # Build, encrypt, and deploy the kids' section
 ```
 
@@ -21,8 +22,9 @@ A warning-free `bundle exec jekyll build` is the minimum acceptance test.
 
 ## Deployment
 
-- **Main site:** GitHub Pages builds the `master` branch directly. Pushing to
-  master is the deploy. There is no gh-pages step.
+- **Main site:** posts are written in `xblog.md` and split into `_posts/` by
+  `script/split-posts`. GitHub Pages builds the `master` branch directly, so
+  pushing to master is the deploy. There is no gh-pages step.
 - **Kids' section (`rhuarkpetra/`):** gitignored and password-protected, so it
   is built separately by `script/deploy-kids`, which encrypts every page with
   staticrypt and uploads the output with `wrangler deploy` as a Cloudflare

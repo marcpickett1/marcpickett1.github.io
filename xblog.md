@@ -3,9 +3,10 @@ layout: default
 title: "The X Blog"
 ---
 
-<!-- To publish: cd ~/, then run ~/int/bin/kids -->
-<!-- Then: cd blog -->
-<!-- Then: git add --all && git commit -m "Foo." && git push -u origin master -->
+<!-- To publish: cd ~/blog, run script/split-posts (splits this file into _posts/), -->
+<!-- then: git add --all && git commit -m "Foo." && git push origin master -->
+<!-- GitHub Pages builds master on push, nothing else to do. Check with: -->
+<!--   gh run list -R marcpickett1/marcpickett1.github.io -L 1 -->
 
 <!-- post on medium # Atomic Waves and Platonic Forms -->
 <!-- post on medium # Artificial Sweetener, Drugs, and Virtual Reality -->

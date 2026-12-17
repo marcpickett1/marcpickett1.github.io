@@ -8,7 +8,7 @@ published. The output is uploaded as a Cloudflare Worker with static assets,
 routed to marcpickett.com/rhuarkpetra/* (the domain is already proxied through
 Cloudflare). Nothing goes to GitHub, so no repo, public or private, is needed.
 
-Steps: split rhuarkpetra/kids.md into posts, assemble a small Jekyll source
+Steps: split rhuarkpetra/kids.md into posts (script/split-posts), assemble a small Jekyll source
 tree, build it with baseurl /rhuarkpetra, encrypt every page with staticrypt,
 and `wrangler deploy` the result. Visitors reach the pages at the usual URL but
 see a staticrypt password prompt, decryption happens in the browser.
@@ -17,13 +17,14 @@ Usage:  KIDS_PASSWORD=...  script/deploy-kids        (from ~/blog)
 One-time setup per machine: `npm i -g wrangler` and `wrangler login` with the
 Cloudflare account that owns the marcpickett.com zone.
 """
-import os, re, shutil, subprocess, sys
+import os, shutil, subprocess, sys
 from os.path import expanduser
 
 BLOG_DIR    = expanduser('~/blog')
 KIDS_DIR    = os.path.join(BLOG_DIR, 'rhuarkpetra')
 SOURCE      = os.path.join(KIDS_DIR, 'kids.md')
 POSTS_DIR   = os.path.join(KIDS_DIR, '_posts')
+SPLITTER    = os.path.join(BLOG_DIR, 'script', 'split-posts')
 BUILD_SRC   = os.path.join(BLOG_DIR, '.kids-src')    # assembled Jekyll source
 BUILD_SITE  = os.path.join(BLOG_DIR, '.kids-site')   # wrangler project root
 SITE_ROOT   = os.path.join(BUILD_SITE, 'public')     # static assets served at /
@@ -31,8 +32,6 @@ SITE_OUT    = os.path.join(SITE_ROOT, 'rhuarkpetra') # Jekyll output, matches th
 DOMAIN      = 'marcpickett.com'
 WORKER_NAME = 'rhuarkpetra'
 
-KEY_CHARS = set('1234567890abcdefghijklmnopqrstuvwxyz'
-                'ABCDEFGHIJKLMNOPQRSTUVWXYZ@#%^-=,.~_+:')
 WEB_EXTENSIONS = {'.html', '.xml', '.json', '.css'}
 
 KIDS_CONFIG = """\
@@ -59,53 +58,6 @@ WRANGLER_CONFIG = """\
 """ % {'name': WORKER_NAME, 'domain': DOMAIN}
 
 
-def is_header(lines, i):
-    return lines[i].startswith('# ') and lines[i+1].startswith('#### ')
-
-def post_filename(title_line, date_line):
-    date = '-'.join(date_line.split()[1].split('/')[:3])
-    slug = ''.join(c for c in '-'.join(title_line[2:].split()) if c in KEY_CHARS)
-    return f'{date}-{slug}.md'
-
-def is_ref_def(line):
-    return re.match(r'^\[.*\]: ', line) is not None
-
-def split_posts():
-    lines = open(SOURCE).read().splitlines()
-    fnames, titles, bodies, defs = [], [], [], []
-    lasthead = 0
-    i = 0
-    while i < len(lines) - 4:
-        if is_header(lines, i):
-            fname = post_filename(lines[i], lines[i+1])
-            assert fname not in fnames, f'Duplicate post: {fname}'
-            fnames.append(fname)
-            bodies.append(lines[lasthead:i])
-            titles.append(''.join(c for c in lines[i][2:] if c != '"'))
-            lasthead = i
-        elif is_ref_def(lines[i]):
-            defs.append(lines[i])
-        i += 1
-    bodies.append(lines[lasthead:])
-    bodies.pop(0)
-
-    os.makedirs(POSTS_DIR, exist_ok=True)
-    for idx, fname in enumerate(fnames):
-        path = os.path.join(POSTS_DIR, fname)
-        with open(path, 'w') as f:
-            f.write(f'---\nlayout: post\ntitle: "{titles[idx]}"\n'
-                    f'secondary: secondary\n---\n\n')
-            if defs:
-                f.write('\n'.join(defs) + '\n\n')
-            for line in bodies[idx][2:]:
-                f.write(line + '\n')
-
-    stale = set(os.listdir(POSTS_DIR)) - set(fnames)
-    for name in sorted(stale):
-        print(f'Removing stale post: {name}')
-        os.remove(os.path.join(POSTS_DIR, name))
-    print(f'Split into {len(fnames)} posts.')
-
 def run(args, cwd=BLOG_DIR):
     print('+', ' '.join(str(a) for a in args))
     subprocess.run(args, check=True, cwd=cwd)
@@ -113,6 +65,9 @@ def run(args, cwd=BLOG_DIR):
 def has_front_matter(path):
     with open(path, errors='replace') as f:
         return f.readline().strip() == '---'
+
+def split_posts():
+    run([SPLITTER, SOURCE, POSTS_DIR, '--front', 'secondary: secondary'])
 
 def assemble_source():
     """Build a self-contained Jekyll source tree for the kids' site.

@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Split a marc-format notes file into Jekyll posts.
+
+A post starts at a line `# Title` immediately followed by a `#### YYYY/MM/DD/...`
+date line. Reference-style link definitions (`[name]: url`) found anywhere in
+the file are prepended to every post so links keep working after the split.
+Posts that no longer exist in the source are removed from the posts directory.
+
+With no arguments this splits xblog.md into _posts/ for the main blog. After
+that, commit and push master and GitHub Pages builds the site. The kids'
+section uses the same splitter via script/deploy-kids.
+
+Usage:  script/split-posts
+        script/split-posts SOURCE POSTS_DIR [--front 'key: value' ...]
+"""
+import argparse, os, re
+from os.path import expanduser
+
+BLOG_DIR = expanduser('~/blog')
+KEY_CHARS = set('1234567890abcdefghijklmnopqrstuvwxyz'
+                'ABCDEFGHIJKLMNOPQRSTUVWXYZ@#%^-=,.~_+:')
+
+
+def is_header(lines, i):
+    return lines[i].startswith('# ') and lines[i+1].startswith('#### ')
+
+def post_filename(title_line, date_line):
+    date = '-'.join(date_line.split()[1].split('/')[:3])
+    slug = ''.join(c for c in '-'.join(title_line[2:].split()) if c in KEY_CHARS)
+    return f'{date}-{slug}.md'
+
+def is_ref_def(line):
+    return re.match(r'^\[.*\]: ', line) is not None
+
+def split_posts(source, posts_dir, front=()):
+    lines = open(source).read().splitlines()
+    fnames, titles, bodies, defs = [], [], [], []
+    lasthead = 0
+    i = 0
+    while i < len(lines) - 4:
+        if is_header(lines, i):
+            fname = post_filename(lines[i], lines[i+1])
+            assert fname not in fnames, f'Duplicate post: {fname}'
+            fnames.append(fname)
+            bodies.append(lines[lasthead:i])
+            titles.append(''.join(c for c in lines[i][2:] if c != '"'))
+            lasthead = i
+        elif is_ref_def(lines[i]):
+            defs.append(lines[i])
+        i += 1
+    bodies.append(lines[lasthead:])
+    bodies.pop(0)
+
+    os.makedirs(posts_dir, exist_ok=True)
+    extra = ''.join(line + '\n' for line in front)
+    for idx, fname in enumerate(fnames):
+        with open(os.path.join(posts_dir, fname), 'w') as f:
+            f.write(f'---\nlayout: post\ntitle: "{titles[idx]}"\n{extra}---\n\n')
+            if defs:
+                f.write('\n'.join(defs) + '\n\n')
+            for line in bodies[idx][2:]:
+                f.write(line + '\n')
+
+    stale = set(os.listdir(posts_dir)) - set(fnames)
+    for name in sorted(stale):
+        print(f'Removing stale post: {name}')
+        os.remove(os.path.join(posts_dir, name))
+    print(f'Split {os.path.relpath(source, BLOG_DIR)} into {len(fnames)} posts '
+          f'in {os.path.relpath(posts_dir, BLOG_DIR)}/')
+
+
+if __name__ == '__main__':
+    p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    p.add_argument('source', nargs='?', default=os.path.join(BLOG_DIR, 'xblog.md'))
+    p.add_argument('posts_dir', nargs='?', default=os.path.join(BLOG_DIR, '_posts'))
+    p.add_argument('--front', action='append', default=[], metavar='LINE',
+                   help='extra front-matter line, may repeat')
+    a = p.parse_args()
+    split_posts(a.source, a.posts_dir, a.front)
