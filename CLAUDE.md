@@ -15,6 +15,7 @@ bundle exec jekyll serve --drafts         # Include drafts in preview
 bundle exec jekyll build                  # Build site to _site/
 script/cibuild                            # Full CI build (also packages theme gem)
 script/split-posts                        # Split xblog.md into _posts/ (run before committing a post)
+script/deploy-kids --serve                # Preview the kids' section locally, with pictures
 KIDS_PASSWORD=... script/deploy-kids      # Build, encrypt, and deploy the kids' section
 ```
 
@@ -31,7 +32,9 @@ A warning-free `bundle exec jekyll build` is the minimum acceptance test.
   Worker with static assets, routed to marcpickett.com/rhuarkpetra/*. Nothing
   about it goes to GitHub. Run it only when kids' content changes. One-time
   setup per machine: `npm i -g wrangler` and `wrangler login`.
-- `rhuarkpetra/pics/` (tens of GB of photos and video) is never deployed.
+- `rhuarkpetra/pics/` (tens of GB of photos and video) is never deployed, so
+  the live site shows no pictures. `script/deploy-kids --serve` previews the
+  section locally with the pictures symlinked in.
 
 ## Architecture
 

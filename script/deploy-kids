@@ -14,10 +14,17 @@ and `wrangler deploy` the result. Visitors reach the pages at the usual URL but
 see a staticrypt password prompt, decryption happens in the browser.
 
 Usage:  KIDS_PASSWORD=...  script/deploy-kids        (from ~/blog)
+        script/deploy-kids --serve [--port N]        local preview, see below
 One-time setup per machine: `npm i -g wrangler` and `wrangler login` with the
 Cloudflare account that owns the marcpickett.com zone.
+
+--serve builds the same site with the URL pointed at localhost, symlinks the
+real pics/ folder into the output so nothing is copied, skips encryption and
+upload, and serves it at http://localhost:4000/rhuarkpetra/ until Ctrl-C.
+The live site has no pictures yet (54 GB, not hosted anywhere), this is the
+only way to see posts with their photos and videos.
 """
-import os, shutil, subprocess, sys
+import argparse, os, shutil, subprocess, sys
 from os.path import expanduser
 
 BLOG_DIR    = expanduser('~/blog')
@@ -31,6 +38,7 @@ SITE_ROOT   = os.path.join(BUILD_SITE, 'public')     # static assets served at /
 SITE_OUT    = os.path.join(SITE_ROOT, 'rhuarkpetra') # Jekyll output, matches the URL path
 DOMAIN      = 'marcpickett.com'
 WORKER_NAME = 'rhuarkpetra'
+LOCAL_PORT  = 4000
 
 WEB_EXTENSIONS = {'.html', '.xml', '.json', '.css'}
 
@@ -96,10 +104,28 @@ def assemble_source():
                          os.path.join(BUILD_SRC, 'pics', n))
     print(f'Assembled source in {BUILD_SRC}')
 
-def build():
+def build(local_port=None):
     shutil.rmtree(BUILD_SITE, ignore_errors=True)
     os.makedirs(SITE_ROOT)
-    run(['bundle', 'exec', 'jekyll', 'build', '-s', BUILD_SRC, '-d', SITE_OUT])
+    configs = [os.path.join(BUILD_SRC, '_config.yml')]
+    if local_port:
+        local_cfg = os.path.join(BUILD_SRC, '_config_local.yml')
+        with open(local_cfg, 'w') as f:
+            f.write(f'url: http://localhost:{local_port}\n')
+        configs.append(local_cfg)
+    run(['bundle', 'exec', 'jekyll', 'build', '-s', BUILD_SRC, '-d', SITE_OUT,
+         '--config', ','.join(configs)])
+
+def serve(port):
+    """Preview locally with the real pictures, unencrypted. Blocks until Ctrl-C."""
+    pics_out = os.path.join(SITE_OUT, 'pics')
+    shutil.rmtree(pics_out, ignore_errors=True)
+    os.symlink(os.path.join(KIDS_DIR, 'pics'), pics_out)
+    print(f'\nServing http://localhost:{port}/rhuarkpetra/  (Ctrl-C to stop)\n')
+    try:
+        subprocess.run([sys.executable, '-m', 'http.server', str(port), '-d', SITE_ROOT])
+    except KeyboardInterrupt:
+        print('\nStopped.')
 
 def encrypt():
     password = os.environ.get('KIDS_PASSWORD')
@@ -134,8 +160,17 @@ def deploy():
 
 
 if __name__ == '__main__':
+    p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    p.add_argument('--serve', action='store_true',
+                   help='preview locally with pictures instead of deploying')
+    p.add_argument('--port', type=int, default=LOCAL_PORT, help='port for --serve')
+    args = p.parse_args()
     split_posts()
     assemble_source()
+    if args.serve:
+        build(local_port=args.port)
+        serve(args.port)
+        sys.exit()
     build()
     encrypt()
     strip_non_web()
